@@ -129,7 +129,7 @@ jobs:
           python3 scripts/check-release-version.py --running
           docker compose -f docker-compose.yaml down -v
       - name: Publish tested image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mizaawa/ZakoProxyCLI'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_NAME: ghcr.io/mizaawa/zakoai-proxy-cli
