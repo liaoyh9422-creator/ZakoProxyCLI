@@ -27,7 +27,6 @@
 .provider-identity > div { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .provider-identity h2 { overflow-wrap: anywhere; font-size: 17px; font-weight: 800; line-height: 1.4; }
 .provider-identity .badge { min-height: 22px; font-size: 10px; }
-.provider-official { display: inline-flex; align-items: center; gap: 4px; min-height: 23px; padding: 3px 8px; border: 1px solid var(--pink-200); border-radius: var(--pill); background: var(--pink-50); color: var(--pink-600); font-size: 10px; font-weight: 800; }
 .provider-login-state { display: flex; align-items: center; gap: 12px; margin: 0 24px 20px; padding: 15px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--pink-50); color: var(--muted); }
 .provider-login-state > span { display: grid; place-items: center; flex-shrink: 0; width: 37px; height: 37px; border-radius: 13px; background: var(--surface); color: var(--pink-500); }
 .provider-login-state > div { min-width: 0; }
@@ -170,7 +169,6 @@
   .provider-visit { border: 1.5px solid var(--line-strong); border-radius: var(--pill); background: var(--surface); }
   .provider-sync-error { margin: 0 16px 14px; font-size: 11px; }
   .provider-login-state { margin: 0 16px 16px; padding: 13px; align-items: flex-start; }
-  .provider-card-footer.is-official > div { grid-template-columns: minmax(0, 1fr); }
   .provider-list-caption { font-size: 10px; }
   .provider-platforms { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .provider-platform { padding: 14px; gap: 12px; border-radius: var(--radius-sm); }

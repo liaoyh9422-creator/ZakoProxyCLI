@@ -89,9 +89,7 @@ export type ProviderSummary = {
   kind: "sub2api" | "newapi";
   base_url: string;
   status: string;
-  official?: boolean;
   readonly?: boolean;
-  pinned?: boolean;
 };
 export type ProviderAuthRequirements = {
   turnstile_required: boolean;

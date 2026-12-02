@@ -18,19 +18,13 @@ mod balances;
 pub(crate) use balances::SessionLocks;
 pub use balances::run_balance_refresh;
 
-pub(crate) const OFFICIAL_PROVIDER_ID: &str = "official-zayuai";
-
-pub(crate) fn is_official(provider_id: &str) -> bool {
-    provider_id == OFFICIAL_PROVIDER_ID
-}
-
-fn official_provider() -> Provider {
+fn blank_provider() -> Provider {
     Provider {
         preflight_key: String::new(),
-        id: OFFICIAL_PROVIDER_ID.into(),
-        name: "杂鱼AI".into(),
+        id: String::new(),
+        name: String::new(),
         kind: "sub2api".into(),
-        base_url: "https://www.zayuapi.com".into(),
+        base_url: String::new(),
         auth_mode: "password".into(),
         username: String::new(),
         user_id: String::new(),
@@ -50,16 +44,6 @@ fn official_provider() -> Provider {
         created_at: 0,
         updated_at: 0,
     }
-}
-
-fn require_deletable(provider_id: &str) -> Result<(), ApiError> {
-    if is_official(provider_id) {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            "官方预置服务商不能删除".into(),
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn require_authenticated(p: &Provider) -> Result<(), ApiError> {
@@ -188,10 +172,6 @@ fn public(p: &Provider) -> Value {
         "has_refresh_token".into(),
         json!(!p.refresh_token.is_empty()),
     );
-    let official = is_official(&p.id);
-    for field in ["official", "is_official", "pinned"] {
-        obj.insert(field.into(), json!(official));
-    }
     obj.insert("readonly".into(), json!(false));
     v
 }
@@ -202,7 +182,6 @@ pub(crate) fn lookup(s: &Shared, provider_id: &str) -> Result<Provider, ApiError
         .providers
         .into_iter()
         .find(|p| p.id == provider_id)
-        .or_else(|| is_official(provider_id).then(official_provider))
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "服务商不存在".into()))
 }
 
@@ -234,13 +213,6 @@ fn build(s: &Shared, input: Input, existing: Option<&Provider>) -> Result<Provid
     }
     url.set_path(url.path().trim_end_matches('/').to_owned().as_str());
     let base_url = url.as_str().trim_end_matches('/').to_owned();
-    if existing.is_some_and(|p| is_official(&p.id))
-        && (input.name.trim() != "杂鱼AI"
-            || base_url != "https://www.zayuapi.com"
-            || input.kind != "sub2api")
-    {
-        return Err(bad("官方服务商名称、站点地址和平台类型不可修改"));
-    }
     if !input.price_multiplier.is_finite()
         || input.price_multiplier <= 0.0
         || input.price_multiplier > 1_000_000.0
@@ -395,21 +367,9 @@ fn build(s: &Shared, input: Input, existing: Option<&Provider>) -> Result<Provid
 pub async fn list(State(s): State<Shared>, h: HeaderMap) -> ApiResult<Value> {
     auth(&s, &h)?;
     let config = s.store.config()?;
-    let official = config
-        .providers
-        .iter()
-        .find(|p| is_official(&p.id))
-        .cloned()
-        .unwrap_or_else(official_provider);
-    let mut providers = vec![public(&official)];
-    providers.extend(
-        config
-            .providers
-            .iter()
-            .filter(|p| !is_official(&p.id))
-            .map(public),
-    );
-    Ok(Json(Value::Array(providers)))
+    Ok(Json(Value::Array(
+        config.providers.iter().map(public).collect(),
+    )))
 }
 
 /// Read only the upstream's public CAPTCHA configuration. The site key is
@@ -441,7 +401,7 @@ fn probe_provider(kind: &str, base_url: &str) -> Result<Provider, ApiError> {
         ));
     }
     url.set_path(url.path().trim_end_matches('/').to_owned().as_str());
-    let mut provider = official_provider();
+    let mut provider = blank_provider();
     provider.id = "auth-requirements-probe".into();
     provider.kind = kind.into();
     provider.base_url = url.as_str().trim_end_matches('/').to_owned();
@@ -541,8 +501,6 @@ pub async fn edit(
                 return Err("服务商登录信息已更改，请重新打开编辑".into());
             }
             *stored = p.clone();
-        } else if is_official(&provider_id) && old.created_at == 0 {
-            c.providers.push(p.clone());
         } else {
             return Err("服务商不存在".into());
         }
@@ -570,7 +528,6 @@ pub async fn delete(
     Path(provider_id): Path<String>,
 ) -> ApiResult<Value> {
     auth(&s, &h)?;
-    require_deletable(&provider_id)?;
     lookup(&s, &provider_id)?;
     s.store.update(|c| {
         c.providers.retain(|p| p.id != provider_id);

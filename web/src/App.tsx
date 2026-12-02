@@ -29,7 +29,6 @@ import { ResourceCache } from "./resourceCache";
 import { Resources, Loading, keyListPath } from "./resources";
 import { Button, ErrorBox, Field, IconButton, Toast } from "./components";
 import { Dashboard } from "./Dashboard";
-import { PromoBanner } from "./PromoBanner";
 import { Mascot } from "./Mascot";
 import { useUpdateCheck } from "./useUpdateCheck";
 import { version } from "../package.json";
@@ -178,7 +177,6 @@ function Authentication({
   }
   return (
     <div className="auth-shell">
-      <PromoBanner />
       <header>
         <Brand />
         <span className="auth-label">
@@ -384,7 +382,6 @@ export default function App() {
   if (loading)
     return (
       <div className="startup-shell">
-        <PromoBanner />
         <div className="full-loading">
           <Brand />
           <LoaderCircle className="spin" size={23} />
@@ -395,7 +392,6 @@ export default function App() {
   if (error)
     return (
       <div className="startup-shell">
-        <PromoBanner />
         <div className="full-loading">
           <Brand />
           <ErrorBox message={error} />
@@ -478,7 +474,6 @@ export default function App() {
         </div>
       </aside>
       <div className={`workspace${page === "playground" ? " playground-workspace" : ""}`}>
-        <PromoBanner />
         <header className="topbar">
           <div className="breadcrumb">
             <IconButton
