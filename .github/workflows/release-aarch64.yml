@@ -1,0 +1,184 @@
+name: Release aarch64
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build aarch64 static release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Release tag must be vX.Y.Z, got $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          python3 scripts/check-release-version.py
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build console assets
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-musl
+
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Build static proxy
+        env:
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: cargo build --locked --release --target aarch64-unknown-linux-musl --bin zakoai-proxy
+
+      - name: Verify static binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=target/aarch64-unknown-linux-musl/release/zakoai-proxy
+          file "$bin"
+          if readelf -d "$bin" | grep -q NEEDED; then
+            echo "Binary still has dynamic dependencies" >&2
+            exit 1
+          fi
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=target/aarch64-unknown-linux-musl/release/zakoai-proxy
+          work=$(mktemp -d)
+          DATA_DIR="$work/data" WEB_DIR="$PWD/web/dist" BIND_ADDR=127.0.0.1:1990 \
+            "$bin" >"$work/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:1990/health >"$work/health.json"; then
+              break
+            fi
+            sleep 1
+          done
+          if [ ! -s "$work/health.json" ]; then
+            cat "$work/server.log" >&2
+            exit 1
+          fi
+          cat "$work/health.json"
+          python3 - "$work/health.json" <<'PY'
+          import json
+          import sys
+          import tomllib
+
+          expected = tomllib.load(open("Cargo.toml", "rb"))["package"]["version"]
+          actual = json.load(open(sys.argv[1]))
+          assert actual["status"] == "ok", actual
+          assert actual["version"] == expected, (actual, expected)
+          PY
+
+      - name: Package release
+        id: package
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="zakoai-proxy-v${VERSION}-linux-aarch64-musl"
+          root="dist/${name}"
+          mkdir -p "$root/web" "$root/licenses"
+          install -Dm755 target/aarch64-unknown-linux-musl/release/zakoai-proxy "$root/zakoai-proxy"
+          cp -a web/dist/. "$root/web/dist/"
+          cp LICENSE "$root/LICENSE"
+          cp third_party/gpt-instruct.LICENSE third_party/coldcoffee.LICENSE "$root/licenses/"
+          cp third_party/coldcoffee-gpt/LICENSE "$root/licenses/coldcoffee-gpt.LICENSE"
+          cp third_party/coldcoffee-full/LICENSE "$root/licenses/coldcoffee-full.LICENSE"
+          cp third_party/dsh-purge/LICENSE "$root/licenses/dsh-purge.LICENSE"
+          cp third_party/dsh-purge/NOTICE.md "$root/licenses/dsh-purge.NOTICE.md"
+          cp third_party/kimi-break/LICENSE "$root/licenses/kimi-break.LICENSE"
+          cp third_party/ai-jailbreak/LICENSE "$root/licenses/ai-jailbreak.LICENSE"
+          cp third_party/ai-jailbreak/NOTICE.md "$root/licenses/ai-jailbreak.NOTICE.md"
+          cp third_party/hanshuang/NOTICE.md "$root/licenses/hanshuang.NOTICE.md"
+          cat > "$root/README.txt" <<EOF
+          ZakoAI Proxy ${VERSION} - linux/aarch64 (musl static)
+
+          Run:
+            mkdir -p data
+            DATA_DIR="\$PWD/data" WEB_DIR="\$PWD/web/dist" BIND_ADDR=127.0.0.1:1990 ./zakoai-proxy
+
+          Open http://127.0.0.1:1990/ and create the administrator on first use.
+          Back up the data directory, especially data/master.key. The binary does not
+          include the updater or system packages; use the Compose deployment for updates.
+          EOF
+          tar -C dist -czf "dist/${name}.tar.gz" "$name"
+          sha256sum "dist/${name}.tar.gz" > "dist/${name}.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zakoai-proxy-linux-aarch64-musl
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          set -euo pipefail
+          assets=("dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256")
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi
